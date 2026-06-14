@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mon Jardin — Cartographie végétale</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap');
+  :root {
+    --terre:#3B2F1E; --mousse:#4A6741; --sauge:#7A9E6F;
+    --ecorce:#8C6A3F; --creme:#F5F0E8; --brume:#E8EDE3;
+    --ombre:rgba(59,47,30,0.12);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'Inter',sans-serif;background:var(--creme);color:var(--terre);min-height:100vh;display:flex;flex-direction:column;}
+
+  header{background:var(--terre);color:var(--creme);padding:14px 24px;display:flex;align-items:center;gap:16px;border-bottom:3px solid var(--ecorce);flex-wrap:wrap;}
+  header h1{font-family:'Playfair Display',serif;font-size:1.4rem;font-weight:700;}
+  header span{font-size:0.75rem;font-weight:300;opacity:0.6;letter-spacing:1.5px;text-transform:uppercase;flex:1;}
+  .header-btns{display:flex;gap:8px;}
+  .hbtn{padding:7px 14px;border-radius:20px;font-size:0.78rem;font-weight:600;cursor:pointer;border:none;font-family:'Inter',sans-serif;transition:background 0.2s,color 0.2s;}
+  .hbtn-import{background:var(--ecorce);color:white;}
+  .hbtn-import:hover{background:#a07840;}
+  .hbtn-export{background:var(--mousse);color:white;}
+  .hbtn-export:hover{background:#3a5432;}
+  #kmlInput{display:none;}
+
+  .workspace{display:flex;flex:1;overflow:hidden;height:calc(100vh - 58px);}
+
+  /* ── CARTE ── */
+  .garden-area{flex:1;position:relative;overflow:hidden;background:#d4e8c2;
+    background-image:radial-gradient(ellipse 60% 40% at 30% 60%,#b8d49a 0%,transparent 70%),
+    radial-gradient(ellipse 40% 30% at 70% 30%,#c8ddb0 0%,transparent 60%);}
+
+  #svgCanvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;}
+  .svg-zone{cursor:pointer;transition:opacity 0.15s;}
+  .svg-zone:hover{opacity:0.85;}
+  .svg-zone.selected{stroke:#8C6A3F!important;stroke-width:3!important;}
+
+  .garden-hint{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;opacity:0.5;transition:opacity 0.3s;}
+  .garden-hint.hidden{opacity:0;}
+  .garden-hint .icon{font-size:2.5rem;margin-bottom:8px;}
+  .garden-hint p{font-size:0.82rem;font-weight:500;color:var(--mousse);line-height:1.7;}
+
+  .drawing-bar{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:8px;background:white;border-radius:24px;padding:6px 12px;box-shadow:0 4px 16px var(--ombre);}
+  .dbtn{padding:6px 14px;border-radius:16px;font-size:0.78rem;font-weight:600;cursor:pointer;border:none;font-family:'Inter',sans-serif;background:var(--creme);color:var(--terre);transition:background 0.2s;}
+  .dbtn.active,.dbtn:hover{background:var(--mousse);color:white;}
+  .dbtn-finish{background:var(--ecorce)!important;color:white!important;display:none;}
+  .dbtn-finish.show{display:inline-block;}
+
+  .coords-info{position:absolute;bottom:16px;left:16px;background:rgba(255,255,255,0.85);border-radius:8px;padding:6px 12px;font-size:0.72rem;color:var(--terre);pointer-events:none;}
+
+  /* ── SIDEBAR ── */
+  .sidebar{width:300px;background:white;border-left:1px solid var(--brume);display:flex;flex-direction:column;overflow:hidden;}
+  .sidebar-tabs{display:flex;border-bottom:1px solid var(--brume);}
+  .tab{flex:1;padding:12px 6px;font-size:0.72rem;font-weight:600;letter-spacing:0.8px;text-transform:uppercase;text-align:center;cursor:pointer;color:#999;border-bottom:2px solid transparent;transition:color 0.2s,border-color 0.2s;}
+  .tab.active{color:var(--mousse);border-bottom-color:var(--mousse);}
+  .panel{display:none;flex:1;overflow-y:auto;padding:18px;}
+  .panel.active{display:flex;flex-direction:column;gap:12px;}
+
+  .field-group label{display:block;font-size:0.68rem;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:var(--sauge);margin-bottom:4px;}
+  .field-group input,.field-group select,.field-group textarea{width:100%;padding:8px 10px;border:1.5px solid var(--brume);border-radius:8px;font-family:'Inter',sans-serif;font-size:0.82rem;color:var(--terre);background:var(--creme);outline:none;transition:border-color 0.2s;}
+  .field-group input:focus,.field-group select:focus,.field-group textarea:focus{border-color:var(--sauge);}
+  .field-group textarea{resize:vertical;min-height:60px;}
+
+  .color-row{display:flex;gap:6px;flex-wrap:wrap;}
+  .color-chip{width:24px;height:24px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:transform 0.15s,border-color 0.15s;}
+  .color-chip:hover{transform:scale(1.15);}
+  .color-chip.selected{border-color:var(--terre);transform:scale(1.2);}
+
+  .btn-save{background:var(--mousse);color:white;border:none;padding:10px;border-radius:8px;font-family:'Inter',sans-serif;font-size:0.82rem;font-weight:600;cursor:pointer;transition:background 0.2s;}
+  .btn-save:hover{background:var(--terre);}
+  .btn-delete{background:transparent;color:#c0392b;border:1.5px solid #c0392b;padding:8px;border-radius:8px;font-family:'Inter',sans-serif;font-size:0.78rem;cursor:pointer;transition:background 0.2s,color 0.2s;}
+  .btn-delete:hover{background:#c0392b;color:white;}
+
+  .zone-card{background:var(--creme);border-radius:8px;padding:10px 12px;cursor:pointer;display:flex;align-items:center;gap:10px;border:1.5px solid transparent;transition:border-color 0.2s,background 0.2s;margin-bottom:6px;}
+  .zone-card:hover{background:var(--brume);}
+  .zone-card.selected{border-color:var(--ecorce);background:var(--brume);}
+  .zone-dot{width:12px;height:12px;border-radius:50%;flex-shrink:0;}
+  .zone-card-name{font-family:'Playfair Display',serif;font-size:0.9rem;font-style:italic;}
+  .zone-card-type{font-size:0.7rem;color:#888;margin-top:2px;}
+
+  .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .stat-box{background:var(--creme);border-radius:8px;padding:12px;text-align:center;}
+  .stat-number{font-family:'Playfair Display',serif;font-size:1.8rem;font-weight:700;color:var(--mousse);line-height:1;}
+  .stat-label{font-size:0.68rem;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#999;margin-top:3px;}
+  .section-title{font-size:0.68rem;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;color:var(--sauge);margin-bottom:8px;}
+  .type-row{display:flex;align-items:center;gap:8px;margin-bottom:5px;font-size:0.76rem;}
+  .type-bar-bg{flex:1;background:var(--brume);border-radius:4px;overflow:hidden;}
+  .type-bar-fill{height:5px;border-radius:4px;background:var(--sauge);transition:width 0.4s;}
+
+  /* KML info banner */
+  .kml-banner{background:#e8f4e8;border:1px solid var(--mousse);border-radius:8px;padding:10px 12px;font-size:0.78rem;color:var(--mousse);display:none;}
+  .kml-banner.show{display:block;}
+
+  /* Coords GPS dans fiche */
+  .coords-box{background:var(--brume);border-radius:6px;padding:8px 10px;font-size:0.72rem;font-family:monospace;color:#555;word-break:break-all;max-height:60px;overflow-y:auto;}
+
+  .empty-msg{text-align:center;color:#bbb;font-size:0.8rem;margin-top:24px;line-height:1.8;}
+
+  .modal-overlay{display:none;position:fixed;inset:0;background:rgba(59,47,30,0.5);z-index:100;align-items:center;justify-content:center;}
+  .modal-overlay.open{display:flex;}
+  .modal{background:white;border-radius:14px;padding:24px;width:320px;box-shadow:0 16px 48px rgba(0,0,0,0.2);display:flex;flex-direction:column;gap:12px;}
+  .modal h2{font-family:'Playfair Display',serif;font-size:1.2rem;}
+  .modal-actions{display:flex;gap:8px;margin-top:4px;}
+  .btn-cancel{flex:1;padding:9px;background:var(--creme);border:1.5px solid var(--brume);border-radius:8px;cursor:pointer;font-family:'Inter',sans-serif;font-size:0.82rem;color:var(--terre);}
+  .btn-cancel:hover{background:var(--brume);}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🌿 Mon Jardin</h1>
+  <span>Cartographie végétale · KML</span>
+  <div class="header-btns">
+    <button class="hbtn hbtn-import" onclick="document.getElementById('kmlInput').click()">📂 Importer KML</button>
+    <input type="file" id="kmlInput" accept=".kml,.kmz" onchange="importKML(event)">
+    <button class="hbtn hbtn-export" onclick="exportKML()">💾 Exporter KML</button>
+  </div>
+</header>
+
+<div class="workspace">
+
+  <!-- ZONE DESSIN -->
+  <div class="garden-area" id="gardenArea">
+    <svg id="svgCanvas"></svg>
+
+    <div class="garden-hint" id="gardenHint">
+      <div class="icon">🗺️</div>
+      <p>Importez un fichier <strong>KML</strong> depuis Google Earth<br>
+      ou dessinez des zones manuellement<br>avec l'outil ci-dessus.</p>
+    </div>
+
+    <!-- Barre d'outils dessin -->
+    <div class="drawing-bar">
+      <button class="dbtn" id="btnSelect" onclick="setMode('select')">↖ Sélectionner</button>
+      <button class="dbtn" id="btnDraw" onclick="setMode('draw')">✏️ Dessiner</button>
+      <button class="dbtn-finish dbtn" id="btnFinish" onclick="finishPolygon()">✓ Terminer</button>
+    </div>
+
+    <div class="coords-info" id="coordsInfo">Coordonnées GPS : —</div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sidebar-tabs">
+      <div class="tab active" onclick="switchTab('fiche')">Fiche</div>
+      <div class="tab" onclick="switchTab('liste')">Zones</div>
+      <div class="tab" onclick="switchTab('stats')">Stats</div>
+    </div>
+
+    <!-- FICHE -->
+    <div class="panel active" id="panel-fiche">
+      <div class="kml-banner" id="kmlBanner"></div>
+      <p class="empty-msg" id="ficheEmpty">Sélectionnez une zone<br>ou dessinez-en une nouvelle.</p>
+      <div id="ficheContent" style="display:none;flex-direction:column;gap:12px">
+        <div class="field-group">
+          <label>Nom commun</label>
+          <input type="text" id="fNom" placeholder="ex. Rosier grimpant">
+        </div>
+        <div class="field-group">
+          <label>Nom latin</label>
+          <input type="text" id="fLatin" placeholder="ex. Rosa banksiae">
+        </div>
+        <div class="field-group">
+          <label>Type</label>
+          <select id="fType">
+            <option value="">— choisir —</option>
+            <option>Arbre</option><option>Arbuste</option><option>Vivace</option>
+            <option>Annuelle</option><option>Potager</option><option>Haie</option>
+            <option>Pelouse</option><option>Fougère</option><option>Graminée</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>État de santé</label>
+          <select id="fSante">
+            <option value="">— choisir —</option>
+            <option>🟢 Excellent</option><option>🟡 Bon</option>
+            <option>🟠 À surveiller</option><option>🔴 En difficulté</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Couleur</label>
+          <div class="color-row" id="colorPicker"></div>
+        </div>
+        <div class="field-group">
+          <label>Coordonnées GPS (lecture seule)</label>
+          <div class="coords-box" id="fCoords">—</div>
+        </div>
+        <div class="field-group">
+          <label>Notes</label>
+          <textarea id="fNotes" placeholder="Date de plantation, arrosage, taille…"></textarea>
+        </div>
+        <button class="btn-save" onclick="saveZone()">Enregistrer</button>
+        <button class="btn-delete" onclick="deleteZone()">Supprimer</button>
+      </div>
+    </div>
+
+    <!-- LISTE -->
+    <div class="panel" id="panel-liste">
+      <div class="empty-msg" id="listeEmpty">Aucune zone pour l'instant.</div>
+      <div id="listeContent"></div>
+    </div>
+
+    <!-- STATS -->
+    <div class="panel" id="panel-stats">
+      <div class="stat-grid">
+        <div class="stat-box"><div class="stat-number" id="statTotal">0</div><div class="stat-label">Zones</div></div>
+        <div class="stat-box"><div class="stat-number" id="statSante">—</div><div class="stat-label">Santé moy.</div></div>
+      </div>
+      <div style="margin-top:10px">
+        <div class="section-title">Répartition par type</div>
+        <div id="typeChart"></div>
+      </div>
+      <div style="margin-top:10px">
+        <div class="section-title">Source des données</div>
+        <div id="sourceStats" style="font-size:0.78rem;color:#666;"></div>
+      </div>
+      <div style="margin-top:10px;padding:10px;background:var(--brume);border-radius:8px;">
+        <div class="section-title">💾 Sauvegarde</div>
+        <div id="saveStamp" style="font-size:0.74rem;color:#666;line-height:1.7;"></div>
+        <div style="font-size:0.71rem;color:#c0620a;margin-top:5px;line-height:1.5;">⚠️ Sur iPad/Safari : exportez en KML avant de fermer, les données locales peuvent être effacées après 7 jours.</div>
+        <button onclick="exportKML()" style="margin-top:8px;width:100%;padding:8px;background:var(--mousse);color:white;border:none;border-radius:7px;font-size:0.78rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;">💾 Exporter KML maintenant</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- MODAL nom zone après dessin -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <h2>Nommer la zone</h2>
+    <div class="field-group">
+      <label>Nom</label>
+      <input type="text" id="mNom" placeholder="ex. Massif de lavandes">
+    </div>
+    <div class="field-group">
+      <label>Type</label>
+      <select id="mType">
+        <option value="">— choisir —</option>
+        <option>Arbre</option><option>Arbuste</option><option>Vivace</option>
+        <option>Annuelle</option><option>Potager</option><option>Haie</option>
+        <option>Pelouse</option><option>Fougère</option><option>Graminée</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="cancelDrawing()">Annuler</button>
+      <button class="btn-save" style="flex:1" onclick="confirmZone()">Créer</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  CONSTANTES & ÉTAT
+// ═══════════════════════════════════════════════════════
+const COLORS = ['#4A6741','#7A9E6F','#8C6A3F','#6B8E5A','#9DB87A',
+                '#5B7A52','#A0522D','#C8A96E','#3B6B3A','#7A6E9E'];
+
+let zones      = [];       // [{id, nom, latin, type, sante, notes, color, coords:[{lng,lat}], pts:[{x,y}], source}]
+let selectedId = null;
+let editingColor = COLORS[0];
+
+// Dessin
+let mode          = 'select';  // 'select' | 'draw'
+let drawingPts    = [];        // [{x,y}] pixels SVG en cours
+let tempPolyline  = null;
+let tempDots      = [];
+let pendingCoords = null;      // coords GPS du polygone qu'on vient de dessiner
+
+// Viewport GPS (si KML chargé)
+let gpsView = null; // {minLng, maxLng, minLat, maxLat}
+
+// ═══════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════
+function init() {
+  buildColorPicker();
+  const saved = localStorage.getItem('gardenZonesV2');
+  if (saved) {
+    zones = JSON.parse(saved);
+    rebuildViewport();
+    renderAll();
+    if (zones.length) document.getElementById('gardenHint').classList.add('hidden');
+  }
+  setMode('select');
+
+  // Mise à jour coords sous la souris
+  document.getElementById('svgCanvas').addEventListener('mousemove', e => {
+    if (!gpsView) return;
+    const [lng, lat] = pixelToGps(e.offsetX, e.offsetY);
+    document.getElementById('coordsInfo').textContent =
+      `GPS : ${lat.toFixed(6)}° N,  ${lng.toFixed(6)}° E`;
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+//  MODES
+// ═══════════════════════════════════════════════════════
+function setMode(m) {
+  mode = m;
+  document.getElementById('btnSelect').classList.toggle('active', m === 'select');
+  document.getElementById('btnDraw').classList.toggle('active', m === 'draw');
+  document.getElementById('svgCanvas').style.cursor = m === 'draw' ? 'crosshair' : 'default';
+  if (m !== 'draw') {
+    document.getElementById('btnFinish').classList.remove('show');
+    cancelDraw();
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  IMPORT KML
+// ═══════════════════════════════════════════════════════
+function importKML(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => parseKML(e.target.result, file.name);
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function parseKML(text, filename) {
+  const parser = new DOMParser();
+  const doc    = parser.parseFromString(text, 'text/xml');
+
+  const placemarks = doc.querySelectorAll('Placemark');
+  let imported = 0;
+
+  placemarks.forEach(pm => {
+    // Nom depuis KML
+    const nameEl = pm.querySelector('name');
+    const nom    = nameEl ? nameEl.textContent.trim() : 'Zone importée';
+
+    // Description (notes)
+    const descEl = pm.querySelector('description');
+    const notes  = descEl ? descEl.textContent.trim() : '';
+
+    // Couleur depuis Style
+    let color = COLORS[zones.length % COLORS.length];
+    const polyColor = pm.querySelector('PolyStyle color');
+    if (polyColor) {
+      // KML couleur = aabbggrr → on convertit en #rrggbb
+      const kmlC = polyColor.textContent.trim();
+      if (kmlC.length === 8) {
+        const r = kmlC.slice(6,8), g = kmlC.slice(4,6), b = kmlC.slice(2,4);
+        color = '#' + r + g + b;
+      }
+    }
+
+    // Polygone
+    const coordsEl = pm.querySelector('Polygon outerBoundaryIs LinearRing coordinates')
+                  || pm.querySelector('coordinates');
+    if (!coordsEl) return;
+
+    const raw = coordsEl.textContent.trim().split(/\s+/);
+    const coords = raw.map(c => {
+      const parts = c.split(',');
+      return { lng: parseFloat(parts[0]), lat: parseFloat(parts[1]) };
+    }).filter(c => !isNaN(c.lng) && !isNaN(c.lat));
+
+    if (coords.length < 3) return;
+
+    zones.push({
+      id: Date.now() + imported,
+      nom, latin:'', type:'', sante:'', notes, color,
+      coords,
+      pts: [],   // recalculé au rendu
+      source: 'kml'
+    });
+    imported++;
+  });
+
+  if (imported === 0) {
+    showBanner('⚠️ Aucun polygone trouvé dans ce fichier KML.', false);
+    return;
+  }
+
+  rebuildViewport();
+  renderAll();
+  save();
+  document.getElementById('gardenHint').classList.add('hidden');
+  showBanner(`✅ ${imported} zone(s) importée(s) depuis « ${filename} »`, true);
+}
+
+// ═══════════════════════════════════════════════════════
+//  EXPORT KML
+// ═══════════════════════════════════════════════════════
+function exportKML() {
+  if (!zones.length) { alert('Aucune zone à exporter.'); return; }
+
+  const placemarks = zones.map(z => {
+    // Couleur #rrggbb → KML ff+bb+gg+rr
+    const hex = z.color.replace('#','');
+    const r = hex.slice(0,2), g = hex.slice(2,4), b = hex.slice(4,6);
+    const kmlColor = 'ff' + b + g + r;
+
+    // Coordonnées GPS
+    let coordStr = '';
+    if (z.coords && z.coords.length) {
+      coordStr = z.coords.map(c => `${c.lng},${c.lat},0`).join('\n          ');
+      // Fermer le polygone
+      if (z.coords[0].lng !== z.coords[z.coords.length-1].lng)
+        coordStr += `\n          ${z.coords[0].lng},${z.coords[0].lat},0`;
+    } else if (z.pts && z.pts.length && gpsView) {
+      // Convertir pixels en GPS
+      const svg = document.getElementById('svgCanvas');
+      const W = svg.clientWidth, H = svg.clientHeight;
+      const gpsCoords = z.pts.map(p => pixelToGps(p.x, p.y));
+      coordStr = gpsCoords.map(([lng,lat]) => `${lng},${lat},0`).join('\n          ');
+    } else {
+      coordStr = '0,0,0';
+    }
+
+    return `  <Placemark>
+    <name>${escXml(z.nom)}</name>
+    <description>${escXml((z.latin ? 'Latin: '+z.latin+'\n' : '') + (z.type ? 'Type: '+z.type+'\n' : '') + (z.sante ? 'Santé: '+z.sante+'\n' : '') + (z.notes || ''))}</description>
+    <Style>
+      <PolyStyle><color>${kmlColor}</color><fill>1</fill><outline>1</outline></PolyStyle>
+      <LineStyle><color>ffffffff</color><width>2</width></LineStyle>
+    </Style>
+    <Polygon>
+      <outerBoundaryIs><LinearRing>
+        <coordinates>
+          ${coordStr}
+        </coordinates>
+      </LinearRing></outerBoundaryIs>
+    </Polygon>
+  </Placemark>`;
+  }).join('\n');
+
+  const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+<Document>
+  <name>Mon Jardin — Végétation</name>
+${placemarks}
+</Document>
+</kml>`;
+
+  const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'mon-jardin.kml';
+  a.click();
+}
+
+function escXml(s) {
+  return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ═══════════════════════════════════════════════════════
+//  VIEWPORT GPS ↔ PIXELS
+// ═══════════════════════════════════════════════════════
+function rebuildViewport() {
+  const allCoords = zones.flatMap(z => z.coords || []);
+  if (!allCoords.length) { gpsView = null; return; }
+  const lngs = allCoords.map(c => c.lng);
+  const lats  = allCoords.map(c => c.lat);
+  const pad   = 0.0002;
+  gpsView = {
+    minLng: Math.min(...lngs) - pad, maxLng: Math.max(...lngs) + pad,
+    minLat: Math.min(...lats) - pad, maxLat: Math.max(...lats) + pad,
+  };
+}
+
+function gpsToPixel(lng, lat) {
+  if (!gpsView) return [0, 0];
+  const svg = document.getElementById('svgCanvas');
+  const W = svg.clientWidth  || 800;
+  const H = svg.clientHeight || 600;
+  const x = (lng - gpsView.minLng) / (gpsView.maxLng - gpsView.minLng) * W;
+  const y = H - (lat - gpsView.minLat) / (gpsView.maxLat - gpsView.minLat) * H;
+  return [x, y];
+}
+
+function pixelToGps(x, y) {
+  if (!gpsView) return [0, 0];
+  const svg = document.getElementById('svgCanvas');
+  const W = svg.clientWidth  || 800;
+  const H = svg.clientHeight || 600;
+  const lng = gpsView.minLng + x / W * (gpsView.maxLng - gpsView.minLng);
+  const lat = gpsView.minLat + (H - y) / H * (gpsView.maxLat - gpsView.minLat);
+  return [lng, lat];
+}
+
+// ═══════════════════════════════════════════════════════
+//  RENDU SVG
+// ═══════════════════════════════════════════════════════
+function renderAll() {
+  const svg = document.getElementById('svgCanvas');
+  // Garder uniquement les éléments de dessin temporaire
+  svg.querySelectorAll('.svg-zone,.zone-text').forEach(el => el.remove());
+
+  zones.forEach(z => {
+    let points;
+    if (z.coords && z.coords.length && gpsView) {
+      points = z.coords.map(c => gpsToPixel(c.lng, c.lat));
+    } else if (z.pts && z.pts.length) {
+      points = z.pts.map(p => [p.x, p.y]);
+    } else return;
+
+    const ptStr = points.map(([x,y]) => `${x},${y}`).join(' ');
+
+    const poly = document.createElementNS('http://www.w3.org/2000/svg','polygon');
+    poly.setAttribute('points', ptStr);
+    poly.setAttribute('fill', z.color + 'BB');
+    poly.setAttribute('stroke', 'rgba(255,255,255,0.7)');
+    poly.setAttribute('stroke-width', '2');
+    poly.classList.add('svg-zone');
+    if (z.id === selectedId) poly.classList.add('selected');
+    poly.onclick = () => selectZone(z.id);
+    svg.appendChild(poly);
+
+    // Centroïde pour le label
+    const cx = points.reduce((s,[x])=>s+x,0)/points.length;
+    const cy = points.reduce((s,[,y])=>s+y,0)/points.length;
+    const txt = document.createElementNS('http://www.w3.org/2000/svg','text');
+    txt.setAttribute('x', cx); txt.setAttribute('y', cy);
+    txt.setAttribute('text-anchor','middle');
+    txt.setAttribute('dominant-baseline','middle');
+    txt.setAttribute('font-size','12');
+    txt.setAttribute('font-family','Playfair Display,serif');
+    txt.setAttribute('font-style','italic');
+    txt.setAttribute('fill','white');
+    txt.setAttribute('pointer-events','none');
+    txt.setAttribute('filter','drop-shadow(0 1px 2px rgba(0,0,0,0.5))');
+    txt.classList.add('zone-text');
+    txt.textContent = z.nom;
+    svg.appendChild(txt);
+  });
+
+  renderList();
+  renderStats();
+}
+
+// ═══════════════════════════════════════════════════════
+//  DESSIN POLYGON MANUEL
+// ═══════════════════════════════════════════════════════
+document.getElementById('svgCanvas').addEventListener('click', e => {
+  if (mode !== 'draw') return;
+  const svg = document.getElementById('svgCanvas');
+  const rect = svg.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  drawingPts.push({x, y});
+  document.getElementById('btnFinish').classList.add('show');
+
+  // Point visuel
+  const dot = document.createElementNS('http://www.w3.org/2000/svg','circle');
+  dot.setAttribute('cx', x); dot.setAttribute('cy', y);
+  dot.setAttribute('r', 5);
+  dot.setAttribute('fill', '#8C6A3F');
+  dot.setAttribute('class', 'temp-dot');
+  svg.appendChild(dot);
+  tempDots.push(dot);
+
+  updateTempPolyline();
+});
+
+function updateTempPolyline() {
+  const svg = document.getElementById('svgCanvas');
+  if (tempPolyline) tempPolyline.remove();
+  if (drawingPts.length < 2) return;
+  tempPolyline = document.createElementNS('http://www.w3.org/2000/svg','polyline');
+  tempPolyline.setAttribute('points', drawingPts.map(p=>`${p.x},${p.y}`).join(' '));
+  tempPolyline.setAttribute('fill','none');
+  tempPolyline.setAttribute('stroke','#8C6A3F');
+  tempPolyline.setAttribute('stroke-width','2');
+  tempPolyline.setAttribute('stroke-dasharray','6,3');
+  tempPolyline.setAttribute('class','temp-line');
+  svg.insertBefore(tempPolyline, svg.firstChild);
+}
+
+function finishPolygon() {
+  if (drawingPts.length < 3) { alert('Tracez au moins 3 points.'); return; }
+  pendingCoords = gpsView ? drawingPts.map(p => { const [lng,lat]=pixelToGps(p.x,p.y); return {lng,lat}; }) : null;
+  document.getElementById('mNom').value = '';
+  document.getElementById('mType').value = '';
+  document.getElementById('modalOverlay').classList.add('open');
+  setTimeout(()=>document.getElementById('mNom').focus(), 100);
+}
+
+function confirmZone() {
+  const nom = document.getElementById('mNom').value.trim() || 'Zone sans nom';
+  const zone = {
+    id: Date.now(),
+    nom, latin:'', type: document.getElementById('mType').value,
+    sante:'', notes:'',
+    color: COLORS[zones.length % COLORS.length],
+    coords: pendingCoords || [],
+    pts: pendingCoords ? [] : [...drawingPts],
+    source: 'manuel'
+  };
+  zones.push(zone);
+  save();
+  cleanupDraw();
+  if (!gpsView && pendingCoords === null) rebuildViewport();
+  renderAll();
+  selectZone(zone.id);
+  document.getElementById('gardenHint').classList.add('hidden');
+  document.getElementById('modalOverlay').classList.remove('open');
+  setMode('select');
+}
+
+function cancelDrawing() {
+  cleanupDraw();
+  document.getElementById('modalOverlay').classList.remove('open');
+  setMode('select');
+}
+
+function cancelDraw() {
+  cleanupDraw();
+}
+
+function cleanupDraw() {
+  drawingPts = [];
+  pendingCoords = null;
+  if (tempPolyline) { tempPolyline.remove(); tempPolyline = null; }
+  tempDots.forEach(d => d.remove());
+  tempDots = [];
+  document.getElementById('btnFinish').classList.remove('show');
+}
+
+// ═══════════════════════════════════════════════════════
+//  SÉLECTION & FICHE
+// ═══════════════════════════════════════════════════════
+function selectZone(id) {
+  selectedId = id;
+  const zone = zones.find(z => z.id === id);
+  if (!zone) return;
+
+  document.getElementById('ficheEmpty').style.display = 'none';
+  const fc = document.getElementById('ficheContent');
+  fc.style.display = 'flex';
+
+  document.getElementById('fNom').value   = zone.nom;
+  document.getElementById('fLatin').value = zone.latin || '';
+  document.getElementById('fType').value  = zone.type  || '';
+  document.getElementById('fSante').value = zone.sante || '';
+  document.getElementById('fNotes').value = zone.notes || '';
+
+  // Coordonnées GPS
+  const coordBox = document.getElementById('fCoords');
+  if (zone.coords && zone.coords.length) {
+    coordBox.textContent = zone.coords.slice(0,4).map(c =>
+      `${c.lat.toFixed(6)}°N ${c.lng.toFixed(6)}°E`
+    ).join(' | ') + (zone.coords.length > 4 ? ` … (${zone.coords.length} pts)` : '');
+  } else coordBox.textContent = 'Zone dessinée sans référence GPS';
+
+  editingColor = zone.color;
+  document.querySelectorAll('.color-chip').forEach((chip, i) => {
+    chip.classList.toggle('selected', COLORS[i] === zone.color);
+  });
+
+  switchTab('fiche');
+  renderAll(); // remet selected sur le bon polygone
+  renderList();
+}
+
+function saveZone() {
+  if (!selectedId) return;
+  const zone = zones.find(z => z.id === selectedId);
+  if (!zone) return;
+  zone.nom   = document.getElementById('fNom').value.trim() || zone.nom;
+  zone.latin = document.getElementById('fLatin').value.trim();
+  zone.type  = document.getElementById('fType').value;
+  zone.sante = document.getElementById('fSante').value;
+  zone.notes = document.getElementById('fNotes').value;
+  zone.color = editingColor;
+  save(); renderAll(); selectZone(selectedId);
+  const btn = event.target;
+  btn.textContent = '✓ Enregistré';
+  setTimeout(() => btn.textContent = 'Enregistrer', 1500);
+}
+
+function deleteZone() {
+  if (!selectedId) return;
+  zones = zones.filter(z => z.id !== selectedId);
+  selectedId = null;
+  rebuildViewport();
+  save(); renderAll();
+  document.getElementById('ficheEmpty').style.display = '';
+  document.getElementById('ficheContent').style.display = 'none';
+  if (!zones.length) document.getElementById('gardenHint').classList.remove('hidden');
+}
+
+// ═══════════════════════════════════════════════════════
+//  LISTE
+// ═══════════════════════════════════════════════════════
+function renderList() {
+  const empty = document.getElementById('listeEmpty');
+  const content = document.getElementById('listeContent');
+  if (!zones.length) { empty.style.display=''; content.innerHTML=''; return; }
+  empty.style.display='none';
+  content.innerHTML = zones.map(z => `
+    <div class="zone-card${z.id===selectedId?' selected':''}" onclick="selectZone(${z.id})">
+      <div class="zone-dot" style="background:${z.color}"></div>
+      <div>
+        <div class="zone-card-name">${z.nom}</div>
+        <div class="zone-card-type">${z.type||'Type non défini'} · ${z.source==='kml'?'📂 KML':'✏️ Manuel'}</div>
+      </div>
+    </div>`).join('');
+}
+
+// ═══════════════════════════════════════════════════════
+//  STATS
+// ═══════════════════════════════════════════════════════
+function renderStats() {
+  document.getElementById('statTotal').textContent = zones.length;
+  const santeMap = {'🟢 Excellent':4,'🟡 Bon':3,'🟠 À surveiller':2,'🔴 En difficulté':1};
+  const scores = zones.map(z => santeMap[z.sante]||0).filter(s=>s>0);
+  const avg = scores.length ? scores.reduce((a,b)=>a+b,0)/scores.length : 0;
+  document.getElementById('statSante').textContent =
+    avg>=3.5?'🟢':avg>=2.5?'🟡':avg>=1.5?'🟠':avg>0?'🔴':'—';
+
+  const types = {};
+  zones.forEach(z => { const t=z.type||'Non défini'; types[t]=(types[t]||0)+1; });
+  const maxT = Math.max(...Object.values(types),1);
+  document.getElementById('typeChart').innerHTML = Object.entries(types)
+    .sort((a,b)=>b[1]-a[1])
+    .map(([t,n])=>`<div class="type-row">
+      <span style="width:80px;font-size:0.74rem">${t}</span>
+      <div class="type-bar-bg"><div class="type-bar-fill" style="width:${n/maxT*100}%"></div></div>
+      <span style="font-size:0.74rem;width:18px;text-align:right">${n}</span>
+    </div>`).join('');
+
+  const kmlCount = zones.filter(z=>z.source==='kml').length;
+  const manCount = zones.length - kmlCount;
+  document.getElementById('sourceStats').innerHTML =
+    `📂 ${kmlCount} zone(s) depuis KML &nbsp;·&nbsp; ✏️ ${manCount} zone(s) dessinée(s)`;
+}
+
+// ═══════════════════════════════════════════════════════
+//  TABS / COULEURS / UTILITAIRES
+// ═══════════════════════════════════════════════════════
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i)=>
+    t.classList.toggle('active',['fiche','liste','stats'][i]===name));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('panel-'+name).classList.add('active');
+}
+
+function buildColorPicker() {
+  const cp = document.getElementById('colorPicker');
+  COLORS.forEach((c,i) => {
+    const chip = document.createElement('div');
+    chip.className = 'color-chip'+(i===0?' selected':'');
+    chip.style.background = c;
+    chip.onclick = () => {
+      document.querySelectorAll('.color-chip').forEach(x=>x.classList.remove('selected'));
+      chip.classList.add('selected');
+      editingColor = c;
+      if (selectedId) { const z=zones.find(z=>z.id===selectedId); if(z){z.color=c;renderAll();} }
+    };
+    cp.appendChild(chip);
+  });
+}
+
+function showBanner(msg, ok) {
+  const b = document.getElementById('kmlBanner');
+  b.textContent = msg;
+  b.style.background = ok ? '#e8f4e8' : '#fce8e8';
+  b.style.borderColor = ok ? 'var(--mousse)' : '#c0392b';
+  b.style.color = ok ? 'var(--mousse)' : '#c0392b';
+  b.classList.add('show');
+  switchTab('fiche');
+  setTimeout(() => b.classList.remove('show'), 5000);
+}
+
+function save() {
+  localStorage.setItem('gardenZonesV2', JSON.stringify(zones));
+  localStorage.setItem('gardenLastSave', new Date().toISOString());
+  updateSaveStamp();
+}
+
+function updateSaveStamp() {
+  const ts = localStorage.getItem('gardenLastSave');
+  const el = document.getElementById('saveStamp');
+  if (!el) return;
+  if (ts) {
+    const d = new Date(ts);
+    el.textContent = `Dernière sauvegarde locale : ${d.toLocaleDateString('fr-FR')} à ${d.toLocaleTimeString('fr-FR', {hour:'2-digit',minute:'2-digit'})}`;
+  } else {
+    el.textContent = 'Aucune sauvegarde locale encore.';
+  }
+}
+
+// ── AVERTISSEMENT FERMETURE ───────────────────────────
+let kmlExportedThisSession = false;
+
+// Marquer l'export comme fait
+const _origExport = exportKML;
+window.exportKML = function() { kmlExportedThisSession = true; _origExport(); };
+
+window.addEventListener('beforeunload', e => {
+  if (!zones.length) return;
+  if (!kmlExportedThisSession) {
+    const msg = 'Vous avez des zones non exportées en KML. Exportez avant de quitter pour ne pas perdre vos données (surtout sur iPad/Safari) !';
+    e.preventDefault();
+    e.returnValue = msg;
+    return msg;
+  }
+});
+
+document.getElementById('mNom').addEventListener('keydown', e => { if(e.key==='Enter') confirmZone(); });
+window.addEventListener('resize', () => { if(zones.length) renderAll(); });
+
+init();
+updateSaveStamp();
+</script>
+</body>
+</html>
